@@ -1,0 +1,11 @@
+node_modules/
+dist/
+desktop/server/
+desktop/bin/
+*.exe
+*.apk
+*.log
+.expo/
+mobile/android/
+mobile/ios/
+.env

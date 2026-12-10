@@ -1,0 +1,1 @@
+{ "name": "sahhab-server", "version": "0.1.0", "private": true, "main": "server.js", "scripts": { "start": "node server.js" }, "optionalDependencies": { "qrcode": "^1.5.4" } }

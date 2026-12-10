@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "سحّاب",
+    "slug": "sahhab",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "app.sahhab.mobile",
+      "usesCleartextTraffic": true,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0B1020"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "app.sahhab.mobile"
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "expo-asset"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "b0c0ab52-e81d-4894-b379-a3e3ba19d5e3"
+      }
+    },
+    "owner": "mohammedabujazar",
+    "scheme": "sahhab"
+  }
+}

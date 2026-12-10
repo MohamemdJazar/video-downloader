@@ -1,0 +1,55 @@
+{
+  "name": "sahhab-desktop",
+  "version": "0.1.0",
+  "description": "Sahhab video downloader",
+  "author": "Sahhab",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "node copy-server.js && electron-builder --win nsis --x64",
+    "pack": "node copy-server.js && electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0",
+    "rcedit": "^5.0.2"
+  },
+  "build": {
+    "appId": "app.sahhab.desktop",
+    "productName": "Sahhab",
+    "files": [
+      "main.js",
+      "server/**"
+    ],
+    "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      },
+      {
+        "from": "bin/yt-dlp.exe",
+        "to": "yt-dlp.exe"
+      },
+      {
+        "from": "bin/ffmpeg.exe",
+        "to": "ffmpeg.exe"
+      }
+    ],
+    "asar": true,
+    "afterPack": "afterPack.js",
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    }
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  }
+}

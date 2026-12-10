@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>سحّاب</title>
+<style>
+  :root{--bg:#0B1020;--card:#171E42;--card2:#1B2347;--tx:#fff;--mut:#A9B4D6;--ac1:#7C5CFF;--ac2:#22D3EE}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",Tahoma,Arial,sans-serif;background:linear-gradient(135deg,#0B1020,#1A1440) fixed;color:var(--tx);min-height:100vh}
+  main{max-width:820px;margin:0 auto;padding:28px 20px}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:24px}
+  .logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,var(--ac1),var(--ac2));display:grid;place-items:center;font-size:24px}
+  h1{margin:0;font-size:30px;font-weight:800} h2{font-size:20px;margin:28px 0 12px}
+  .row{display:flex;gap:10px}
+  input{flex:1;background:var(--card2);border:2px solid var(--ac1);border-radius:18px;padding:16px 18px;color:var(--tx);font-size:17px;outline:none;direction:ltr;text-align:left}
+  button{border:0;border-radius:18px;padding:0 26px;font-size:17px;font-weight:700;color:#fff;background:linear-gradient(90deg,var(--ac1),var(--ac2));cursor:pointer;font-family:inherit}
+  button.sec{background:#2A3366} button:disabled{opacity:.5;cursor:default}
+  .card{background:var(--card);border-radius:20px;padding:16px;margin-top:14px}
+  .prev{display:flex;gap:14px;align-items:center}
+  .prev img{width:170px;height:96px;object-fit:cover;border-radius:14px;background:#2B3570}
+  .muted{color:var(--mut);font-size:14px}
+  .qs{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .q{background:var(--card2);border:2px solid transparent;border-radius:14px;padding:10px 16px;cursor:pointer;color:var(--tx);font-size:16px}
+  .q.on{border-color:var(--ac2);font-weight:700}
+  .job{display:flex;flex-direction:column;gap:8px}
+  .bar{height:10px;border-radius:5px;background:#2A3366;overflow:hidden} .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--ac1),var(--ac2))}
+  .ok{color:#28C840;font-weight:700}.err{color:#ff6b6b}
+  a.dl{color:var(--ac2);text-decoration:none;font-weight:700}
+  .note{margin-top:30px;font-size:13px;color:var(--mut);line-height:1.7}
+</style>
+</head>
+<body>
+<main>
+  <header><div class="logo">⬇</div><h1>سحّاب</h1><span style="flex:1"></span><span id="ver" class="muted"></span><button class="sec" id="upd" style="padding:10px 16px;font-size:15px">تحديث المحرّك</button></header>
+  <div class="row"><button class="sec" id="paste">لصق</button><input id="url" placeholder="https://…  الصق رابط الفيديو" autofocus><button id="go" style="padding:0 30px">تحليل</button></div>
+  <div id="msg" class="muted" style="margin-top:10px"></div>
+  <div id="info"></div>
+  <h2>ربط الجوال</h2>
+  <div id="pair" class="card"><span class="muted">جاري التحميل…</span></div>
+  <h2>التنزيلات</h2>
+  <div id="jobs"></div>
+  <p class="note">حمّل فقط المحتوى الذي تملك حقوقه أو المسموح بتحميله، والتزم بشروط استخدام كل منصة. لا يدعم التطبيق المحتوى المحمي بتقنيات DRM.</p>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const API = (location.protocol.startsWith('http') ? '' : 'http://127.0.0.1:4580');
+const TOKEN = new URLSearchParams(location.search).get('token') || '';
+const _fetch = window.fetch.bind(window);
+window.fetch = (u, o = {}) => _fetch(u, TOKEN ? { ...o, headers: { ...(o.headers || {}), Authorization: `Bearer ${TOKEN}` } } : o);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let current = null, quality = '720';
+
+$('#paste').onclick = async () => { try { $('#url').value = await navigator.clipboard.readText(); analyze(); } catch { $('#url').focus(); } };
+$('#go').onclick = analyze;
+$('#url').addEventListener('keydown', (e) => e.key === 'Enter' && analyze());
+
+async function analyze() {
+  const url = $('#url').value.trim(); if (!url) return;
+  $('#msg').textContent = 'جاري التحليل…'; $('#info').innerHTML = ''; $('#go').disabled = true;
+  try {
+    const r = await fetch(`${API}/api/info?url=${encodeURIComponent(url)}`); const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    current = { url, ...j }; $('#msg').textContent = '';
+    const opts = [['1080','1080p'],['720','720p'],['480','480p'],['audio','صوت فقط MP3']];
+    $('#info').innerHTML = `<div class="card"><div class="prev">${j.thumbnail ? `<img src="${esc(j.thumbnail)}" referrerpolicy="no-referrer">` : ''}<div><b>${esc(j.title)}</b><div class="muted">${esc(j.uploader || '')} ${j.site ? '· ' + esc(j.site) : ''} ${j.duration ? '· ' + fmt(j.duration) : ''}</div></div></div>
+      <div class="qs">${opts.map(([k,l]) => `<button class="q ${k===quality?'on':''}" data-q="${k}">${l}</button>`).join('')}</div>
+      <div style="margin-top:14px"><button id="start" style="padding:14px 28px">بدء التنزيل</button></div></div>`;
+    document.querySelectorAll('.q').forEach((b) => b.onclick = () => { quality = b.dataset.q; document.querySelectorAll('.q').forEach((x) => x.classList.toggle('on', x === b)); });
+    $('#start').onclick = async () => {
+      await fetch(`${API}/api/download`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ url: current.url, quality, title: current.title }) });
+      $('#info').innerHTML = ''; $('#url').value = ''; poll();
+    };
+  } catch (e) { $('#msg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  $('#go').disabled = false;
+}
+const fmt = (s) => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+
+async function poll() {
+  try {
+    const jobs = await (await fetch(`${API}/api/jobs`)).json();
+    $('#jobs').innerHTML = jobs.length ? jobs.map((j) => `<div class="card job"><b>${esc(j.title)}</b>
+      ${j.status==='running' ? `<div class="bar"><i style="width:${j.percent}%"></i></div><div class="muted">${j.percent.toFixed(0)}% · ${esc(j.speed)} · ${esc(j.eta)}</div>` : ''}
+      ${j.status==='done' ? `<div><span class="ok">✓ اكتمل</span> · <a class="dl" href="${API}/api/jobs/${j.id}/file${TOKEN ? '?token=' + TOKEN : ''}">حفظ الملف</a></div>` : ''}
+      ${j.status==='error' ? `<div class="err">${esc(j.error)}</div>` : ''}</div>`).join('') : '<div class="muted">لا توجد تنزيلات بعد.</div>';
+  } catch {}
+}
+async function loadVer() { try { const j = await (await fetch(API + '/api/engine')).json(); $('#ver').textContent = j.version ? 'yt-dlp ' + j.version : 'yt-dlp غير موجود'; } catch {} }
+$('#upd').onclick = async () => {
+  $('#upd').disabled = true; $('#msg').textContent = 'جاري تحديث المحرّك…';
+  try { const r = await fetch(API + '/api/engine/update', { method: 'POST' }); const j = await r.json(); if (!r.ok) throw new Error(j.error); $('#msg').textContent = 'تم: ' + (j.output || 'المحرّك محدّث'); $('#ver').textContent = 'yt-dlp ' + j.version; }
+  catch (e) { $('#msg').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
+  $('#upd').disabled = false;
+};
+async function loadPair() {
+  const box = $('#pair');
+  try {
+    const j = await (await fetch(API + '/api/pair')).json();
+    if (!j.lan) { box.innerHTML = '<div class="muted" style="margin-bottom:12px">لتحميل الفيديوهات من الجوال، فعّل الربط. سيصبح التطبيق متاحًا على شبكتك المنزلية ومحميًا برمز سري.</div><button id="lanon" style="padding:12px 22px">تفعيل الربط مع الجوال</button>';
+      $('#lanon').onclick = async () => { await fetch(API + '/api/lan', { method: 'POST', body: JSON.stringify({ enabled: true }) }); box.textContent = 'جاري إعادة تشغيل التطبيق…'; }; return; }
+    box.innerHTML = '<div class="prev" style="align-items:flex-start"><div style="background:#fff;border-radius:14px;padding:6px;line-height:0;width:252px;flex:none">' + (j.qr || '') + '</div><div><b>امسح الرمز بكاميرا الجوال</b><div class="muted" style="margin:8px 0">بعد تثبيت تطبيق سحّاب، يفتح الرابط التطبيق ويحفظ العنوان والرمز تلقائيًا. الجوال والحاسوب على نفس الواي فاي.</div>'
+      + (j.link ? '<div class="muted" style="direction:ltr;word-break:break-all;font-size:12px">' + esc(j.link) + '</div><button class="sec" id="cp" style="padding:8px 16px;margin-top:10px;font-size:14px">نسخ رابط الربط</button>' : '<div class="err">لا توجد شبكة محلية متاحة</div>')
+      + '<div class="muted" style="margin-top:10px;direction:ltr;font-size:12px">' + j.urls.map(esc).join(' · ') + '</div><button class="sec" id="lanoff" style="padding:8px 16px;margin-top:10px;font-size:14px">إيقاف الربط</button></div></div>';
+    if (j.link) $('#cp').onclick = () => navigator.clipboard.writeText(j.link);
+    $('#lanoff').onclick = async () => { await fetch(API + '/api/lan', { method: 'POST', body: JSON.stringify({ enabled: false }) }); box.textContent = 'جاري إعادة تشغيل التطبيق…'; };
+  } catch { box.innerHTML = '<span class="muted">تعذر تحميل حالة الربط</span>'; }
+}
+loadPair();
+loadVer();
+setInterval(poll, 1000); poll();
+</script>
+</body>
+</html>
