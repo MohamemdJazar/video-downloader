@@ -35,6 +35,11 @@ function start(opts = {}) {
       jobs.set(j.id, j);
     }
   } catch { /* first run */ }
+  // last folder the user picked (offered first next time)
+  const setFile = path.join(dataDir, 'settings.json');
+  let lastDir = dir;
+  try { const d = JSON.parse(fs.readFileSync(setFile, 'utf8')).lastDir; if (d && fs.existsSync(d)) lastDir = d; } catch {}
+  const rememberDir = (d) => { lastDir = d; try { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(setFile, JSON.stringify({ lastDir: d })); } catch {} };
   let saveTimer;
   const save = () => {
     clearTimeout(saveTimer);
@@ -78,11 +83,15 @@ function start(opts = {}) {
 
   function startJob(url, quality, title, meta = {}) {
     const id = crypto.randomUUID();
+    // an absolute folder chosen by the user in the desktop app; otherwise the default downloads folder
+    const jobDir = typeof meta.dir === 'string' && path.isAbsolute(meta.dir) ? meta.dir : dir;
+    try { fs.mkdirSync(jobDir, { recursive: true }); } catch {}
+    if (jobDir !== dir) rememberDir(jobDir);
     const job = { id, url, quality, title: title || url, status: 'running', percent: 0, speed: '', eta: '', file: null, error: null, created: Date.now(), finished: null, size: null, site: String(meta.site || siteName('', url)).slice(0, 60), thumbnail: String(meta.thumbnail || '').slice(0, 600), uploader: String(meta.uploader || '').slice(0, 120), duration: Number(meta.duration) || null };
     jobs.set(id, job);
     const args = ['--encoding', 'utf-8', '--newline', '--no-playlist', '--no-warnings', '--windows-filenames', '--no-simulate',
       '--progress-template', 'download:SAHHAB|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s',
-      '--print', 'after_move:filepath', '-P', dir, '-o', '%(title).120B [%(id)s].%(ext)s',
+      '--print', 'after_move:filepath', '-P', jobDir, '-o', '%(title).120B [%(id)s].%(ext)s',
       ...(ffmpeg ? ['--ffmpeg-location', ffmpeg] : []), ...(QUALITIES[quality] || QUALITIES['720']), '--', url];
     const p = spawn(ytdlp, args, { env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }, windowsHide: true });
     job.proc = p;
@@ -127,6 +136,12 @@ function start(opts = {}) {
           const b = await readBody(req); const j = jobs.get(b.id);
           if (!j || !j.file || !opts.reveal) return send(res, 404, { error: 'not found' });
           opts.reveal(j.file); return send(res, 200, { ok: true });
+        }
+        if (req.method === 'POST' && u.pathname === '/api/choose-dir') {
+          // desktop: native folder picker, starting at the last folder used. null = user cancelled.
+          if (!opts.chooseDir) return send(res, 200, { dir });
+          const picked = await opts.chooseDir(lastDir);
+          return send(res, 200, { dir: picked || null });
         }
         if (req.method === 'POST' && u.pathname === '/api/open') {
           const b = await readBody(req); const j = jobs.get(b.id);

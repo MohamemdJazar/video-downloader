@@ -1,6 +1,6 @@
 // Electron shell: runs the downloader server in-process (loopback only, never exposed to the network)
 // and shows the UI in a window.
-const { app, BrowserWindow, shell } = require('electron');
+const { app, BrowserWindow, shell, dialog } = require('electron');
 const path = require('path');
 const { start } = (() => { try { return require('./server/server'); } catch { return require('../server/server'); } })();
 
@@ -10,6 +10,10 @@ app.whenReady().then(async () => {
     version: app.getVersion(),
     dataDir: app.getPath('userData'),
     open: (file) => shell.openPath(file),
+    chooseDir: async (def) => {
+      const r = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow() || undefined, { title: 'اختر مجلد حفظ الفيديو', buttonLabel: 'حفظ هنا', defaultPath: def, properties: ['openDirectory', 'createDirectory'] });
+      return r.canceled ? null : r.filePaths[0];
+    },
     host: '127.0.0.1',
     downloadsDir: path.join(app.getPath('downloads'), 'تحميل فيديو'),
     ytdlp: process.env.YTDLP_PATH || (app.isPackaged ? path.join(process.resourcesPath, 'yt-dlp', 'yt-dlp.exe') : 'yt-dlp'),

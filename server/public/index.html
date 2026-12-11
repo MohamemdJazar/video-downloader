@@ -109,10 +109,13 @@ async function analyze() {
     const opts = [['1080','1080p'],['720','720p'],['480','480p'],['audio','صوت فقط MP3']];
     $('#info').innerHTML = `<div class="card"><div class="prev">${j.thumbnail ? `<img src="${esc(j.thumbnail)}" referrerpolicy="no-referrer">` : ''}<div><b>${esc(j.title)}</b><div class="muted">${esc(j.uploader || '')} ${j.site ? '· ' + esc(j.site) : ''} ${j.duration ? '· ' + fmt(j.duration) : ''}</div></div></div>
       <div class="qs">${opts.map(([k,l]) => `<button class="q ${k===quality?'on':''}" data-q="${k}">${l}</button>`).join('')}</div>
-      <div style="margin-top:14px"><button id="start" style="padding:13px 28px">بدء التنزيل</button></div></div>`;
+      <div style="margin-top:14px"><button id="start" style="padding:13px 28px">اختيار المكان وبدء التنزيل</button></div></div>`;
     document.querySelectorAll('.q').forEach((b) => b.onclick = () => { quality = b.dataset.q; document.querySelectorAll('.q').forEach((x) => x.classList.toggle('on', x === b)); });
     $('#start').onclick = async () => {
-      await post('/api/download', { url: current.url, quality, title: current.title, site: current.site, thumbnail: current.thumbnail, uploader: current.uploader, duration: current.duration });
+      $('#start').disabled = true;
+      const c = await (await post('/api/choose-dir')).json();   // native folder picker
+      if (!c.dir) { $('#start').disabled = false; return; }     // cancelled: nothing starts
+      await post('/api/download', { url: current.url, quality, title: current.title, site: current.site, thumbnail: current.thumbnail, uploader: current.uploader, duration: current.duration, dir: c.dir });
       $('#info').innerHTML = ''; $('#url').value = ''; lastSig = ''; poll();
     };
   } catch (e) { $('#msg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
