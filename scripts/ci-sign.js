@@ -5,6 +5,18 @@ const fs = require('fs');
 const path = require('path');
 
 const dir = process.argv[2] || 'mobile/android';
+// Keep only arm64 native libraries: youtubedl-android ships Python + ffmpeg for every ABI, which makes the APK huge.
+{
+  const f = path.join(dir, 'app', 'build.gradle');
+  let t = fs.readFileSync(f, 'utf8');
+  if (!/abiFilters/.test(t)) {
+    if (!/defaultConfig\s*\{/.test(t)) throw new Error('defaultConfig block not found');
+    t = t.replace(/defaultConfig\s*\{/, 'defaultConfig {\n        ndk { abiFilters "arm64-v8a" }');
+    fs.writeFileSync(f, t);
+    console.log('ABI filter set to arm64-v8a.');
+  }
+}
+
 const b64 = process.env.ANDROID_KEYSTORE_B64;
 if (!b64) { console.log('No ANDROID_KEYSTORE_B64: leaving the debug signing key in place.'); process.exit(0); }
 

@@ -9,11 +9,27 @@
     "android": {
       "package": "app.videodl.mobile",
       "versionCode": 2,
-      "adaptiveIcon": { "foregroundImage": "./assets/adaptive-icon.png", "backgroundColor": "#6D28D9" }
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#6D28D9"
+      },
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
     "plugins": [
       "expo-asset",
-      ["expo-build-properties", { "android": { "minSdkVersion": 29, "useLegacyPackaging": true } }]
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 29,
+            "useLegacyPackaging": true
+          }
+        }
+      ]
     ]
   }
 }
