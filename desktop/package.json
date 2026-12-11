@@ -31,11 +31,13 @@
         "to": "yt-dlp"
       },
       {
-        "from": "bin/ffmpeg.exe",
-        "to": "ffmpeg.exe"
+        "from": "bin/ffmpeg",
+        "to": "ffmpeg"
       }
     ],
     "asar": true,
+    "compression": "maximum",
+    "electronLanguages": ["ar", "en-US"],
     "afterPack": "afterPack.js",
     "win": {
       "target": "nsis",

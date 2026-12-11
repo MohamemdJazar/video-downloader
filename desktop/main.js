@@ -8,10 +8,12 @@ app.whenReady().then(async () => {
   const s = await start({
     port: 0,
     version: app.getVersion(),
+    dataDir: app.getPath('userData'),
+    open: (file) => shell.openPath(file),
     host: '127.0.0.1',
     downloadsDir: path.join(app.getPath('downloads'), 'تحميل فيديو'),
     ytdlp: process.env.YTDLP_PATH || (app.isPackaged ? path.join(process.resourcesPath, 'yt-dlp', 'yt-dlp.exe') : 'yt-dlp'),
-    ffmpeg: app.isPackaged ? path.join(process.resourcesPath, 'ffmpeg.exe') : undefined,
+    ffmpeg: app.isPackaged ? path.join(process.resourcesPath, 'ffmpeg', 'ffmpeg.exe') : undefined,
     reveal: (file) => { if (file && require('fs').existsSync(file)) shell.showItemInFolder(file); else shell.openPath(path.join(app.getPath('downloads'), 'تحميل فيديو')); },
   });
   const win = new BrowserWindow({

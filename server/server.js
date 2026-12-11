@@ -26,6 +26,34 @@ function start(opts = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const jobs = new Map();
 
+  // ---- history: finished downloads are remembered between runs ----
+  const dataDir = opts.dataDir ?? process.env.DATA_DIR ?? path.join(os.homedir(), '.video-downloader');
+  const histFile = path.join(dataDir, 'history.json');
+  try {
+    for (const j of JSON.parse(fs.readFileSync(histFile, 'utf8'))) {
+      if (j.status === 'running') { j.status = 'error'; j.error = 'توقف التنزيل عند إغلاق التطبيق'; }
+      jobs.set(j.id, j);
+    }
+  } catch { /* first run */ }
+  let saveTimer;
+  const save = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        fs.mkdirSync(dataDir, { recursive: true });
+        const list = [...jobs.values()].sort((a, b) => b.created - a.created).slice(0, 500).map(({ proc, ...rest }) => rest);
+        fs.writeFileSync(histFile, JSON.stringify(list));
+      } catch { /* history is best-effort */ }
+    }, 300);
+  };
+  const SITES = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', tiktok: 'TikTok', twitter: 'X (Twitter)', vimeo: 'Vimeo', dailymotion: 'Dailymotion', reddit: 'Reddit', twitch: 'Twitch', soundcloud: 'SoundCloud', pinterest: 'Pinterest', snapchat: 'Snapchat', telegram: 'Telegram', linkedin: 'LinkedIn', bilibili: 'Bilibili', vk: 'VK' };
+  const siteName = (key, url) => {
+    const k = String(key || '').toLowerCase().replace(/[^a-z]/g, '');
+    for (const [id, name] of Object.entries(SITES)) if (k.startsWith(id)) return name;
+    if (key) return String(key).replace(/([a-z])([A-Z])/g, '$1 $2');
+    try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
+  };
+
   const send = (res, code, body) => {
     res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS' });
     res.end(JSON.stringify(body));
@@ -43,14 +71,14 @@ function start(opts = {}) {
         if (err) return reject(new Error(err.code === 'ENOENT' ? 'yt-dlp غير مثبت. ثبّته أولًا (winget install yt-dlp).' : (errOut || err.message).split('\n').filter(Boolean).pop()));
         const j = JSON.parse(out);
         const heights = [...new Set((j.formats || []).map((f) => f.height).filter(Boolean))].sort((a, b) => b - a);
-        resolve({ title: j.title, uploader: j.uploader, duration: j.duration, thumbnail: j.thumbnail, site: j.extractor_key, heights });
+        resolve({ title: j.title, uploader: j.uploader, duration: j.duration, thumbnail: j.thumbnail, site: siteName(j.extractor_key, url), heights });
       });
     });
   }
 
-  function startJob(url, quality, title) {
+  function startJob(url, quality, title, meta = {}) {
     const id = crypto.randomUUID();
-    const job = { id, url, quality, title: title || url, status: 'running', percent: 0, speed: '', eta: '', file: null, error: null, created: Date.now() };
+    const job = { id, url, quality, title: title || url, status: 'running', percent: 0, speed: '', eta: '', file: null, error: null, created: Date.now(), finished: null, size: null, site: String(meta.site || siteName('', url)).slice(0, 60), thumbnail: String(meta.thumbnail || '').slice(0, 600), uploader: String(meta.uploader || '').slice(0, 120), duration: Number(meta.duration) || null };
     jobs.set(id, job);
     const args = ['--encoding', 'utf-8', '--newline', '--no-playlist', '--no-warnings', '--windows-filenames', '--no-simulate',
       '--progress-template', 'download:SAHHAB|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s',
@@ -71,12 +99,13 @@ function start(opts = {}) {
     p.on('error', (e) => { job.status = 'error'; job.error = e.code === 'ENOENT' ? 'yt-dlp غير مثبت' : e.message; });
     p.on('close', (code) => {
       if (job.status === 'cancelled') return;
-      if (code === 0) { job.status = 'done'; job.percent = 100; } else if (job.status !== 'error') { job.status = 'error'; job.error = err.split('\n').filter(Boolean).pop() || `exit ${code}`; }
+      if (code === 0) { job.status = 'done'; job.percent = 100; try { job.size = fs.statSync(job.file).size; } catch {} } else if (job.status !== 'error') { job.status = 'error'; job.error = err.split('\n').filter(Boolean).pop() || `exit ${code}`; }
+      job.finished = Date.now(); save();
     });
     return job;
   }
 
-  const pub = (j) => ({ id: j.id, url: j.url, title: j.title, quality: j.quality, status: j.status, percent: j.percent, speed: j.speed, eta: j.eta, error: j.error, filename: j.file ? path.basename(j.file) : null });
+  const pub = (j) => ({ id: j.id, url: j.url, title: j.title, quality: j.quality, status: j.status, percent: j.percent, speed: j.speed, eta: j.eta, error: j.error, filename: j.file ? path.basename(j.file) : null, site: j.site, thumbnail: j.thumbnail, uploader: j.uploader, duration: j.duration, created: j.created, finished: j.finished, size: j.size, exists: !!(j.file && fs.existsSync(j.file)) });
 
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -92,12 +121,21 @@ function start(opts = {}) {
         if (req.method === 'POST' && u.pathname === '/api/download') {
           const b = await readBody(req);
           if (!validUrl(b.url)) return send(res, 400, { error: 'رابط غير صالح' });
-          return send(res, 200, pub(startJob(b.url, b.quality, b.title)));
+          return send(res, 200, pub(startJob(b.url, b.quality, b.title, b)));
         }
         if (req.method === 'POST' && u.pathname === '/api/reveal') {
           const b = await readBody(req); const j = jobs.get(b.id);
           if (!j || !j.file || !opts.reveal) return send(res, 404, { error: 'not found' });
           opts.reveal(j.file); return send(res, 200, { ok: true });
+        }
+        if (req.method === 'POST' && u.pathname === '/api/open') {
+          const b = await readBody(req); const j = jobs.get(b.id);
+          if (!j || !j.file || !opts.open || !fs.existsSync(j.file)) return send(res, 404, { error: 'الملف غير موجود' });
+          opts.open(j.file); return send(res, 200, { ok: true });
+        }
+        if (req.method === 'POST' && u.pathname === '/api/history/clear') {
+          for (const [id, j] of jobs) if (j.status !== 'running') jobs.delete(id);
+          save(); return send(res, 200, { ok: true });
         }
         if (req.method === 'GET' && u.pathname === '/api/update') {
           // newest GitHub release vs. the running version (offline or private repo: just no update)
@@ -133,7 +171,7 @@ function start(opts = {}) {
             res.writeHead(200, { 'Content-Type': MIME[path.extname(job.file)] || 'application/octet-stream', 'Content-Length': fs.statSync(job.file).size, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(job.file))}`, 'Access-Control-Allow-Origin': '*' });
             return fs.createReadStream(job.file).pipe(res);
           }
-          if (req.method === 'DELETE') { if (job.status === 'running') { job.status = 'cancelled'; job.proc.kill(); } jobs.delete(job.id); return send(res, 200, { ok: true }); }
+          if (req.method === 'DELETE') { if (job.status === 'running') { job.status = 'cancelled'; job.proc.kill(); } if (u.searchParams.get('file') === '1' && job.file) { try { fs.unlinkSync(job.file); } catch {} } jobs.delete(job.id); save(); return send(res, 200, { ok: true }); }
           return send(res, 200, pub(job));
         }
         return send(res, 404, { error: 'not found' });

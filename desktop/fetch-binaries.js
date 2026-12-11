@@ -29,14 +29,15 @@ async function checked(url, sumsUrl, name) {
   execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('${yzip}','${path.join(bin, 'yt-dlp')}')`], { stdio: 'inherit' });
   fs.rmSync(yzip);
 
-  console.log('ffmpeg (LGPL build)…');
-  const f = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest';
-  const zipName = 'ffmpeg-master-latest-win64-lgpl.zip';
+  console.log('ffmpeg (LGPL shared build; only ffmpeg.exe + its DLLs, no ffplay/ffprobe)…');
+  const f2 = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest';
+  const zipName = 'ffmpeg-master-latest-win64-lgpl-shared.zip';
   const zip = path.join(bin, 'ffmpeg.zip');
-  fs.writeFileSync(zip, await checked(`${f}/${zipName}`, `${f}/checksums.sha256`, zipName));
-  const exe = path.join(bin, 'ffmpeg.exe');
-  const ps = `Add-Type -AssemblyName System.IO.Compression.FileSystem; \$z=[IO.Compression.ZipFile]::OpenRead('${zip}'); try { \$e=\$z.Entries | Where-Object { \$_.FullName -like '*/bin/ffmpeg.exe' } | Select-Object -First 1; [IO.Compression.ZipFileExtensions]::ExtractToFile(\$e,'${exe}',\$true) } finally { \$z.Dispose() }`;
+  fs.writeFileSync(zip, await checked(`${f2}/${zipName}`, `${f2}/checksums.sha256`, zipName));
+  const out = path.join(bin, 'ffmpeg');
+  fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
+  const ps = `Add-Type -AssemblyName System.IO.Compression.FileSystem; \$z=[IO.Compression.ZipFile]::OpenRead('${zip}'); try { foreach (\$e in \$z.Entries) { if (\$e.FullName -like '*/bin/*' -and \$e.Name -ne '' -and \$e.Name -notlike 'ffplay*' -and \$e.Name -notlike 'ffprobe*') { [IO.Compression.ZipFileExtensions]::ExtractToFile(\$e, (Join-Path '${out}' \$e.Name), \$true) } } } finally { \$z.Dispose() }`;
   execFileSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'inherit' });
   fs.rmSync(zip);
-  console.log('done: bin/yt-dlp.exe, bin/ffmpeg.exe');
+  console.log('done: bin/yt-dlp/, bin/ffmpeg/');
 })().catch((e) => { console.error(e.message); process.exit(1); });
