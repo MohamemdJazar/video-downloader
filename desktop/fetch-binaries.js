@@ -30,11 +30,9 @@ async function checked(url, sumsUrl, name) {
   const zipName = 'ffmpeg-master-latest-win64-lgpl.zip';
   const zip = path.join(bin, 'ffmpeg.zip');
   fs.writeFileSync(zip, await checked(`${f}/${zipName}`, `${f}/checksums.sha256`, zipName));
-  const tmp = path.join(bin, 'ffmpeg-tmp');
-  fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp);
-  execFileSync('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${tmp}' -Force`], { stdio: 'inherit' });
-  const exe = fs.readdirSync(tmp).map((d) => path.join(tmp, d, 'bin', 'ffmpeg.exe')).find(fs.existsSync);
-  fs.copyFileSync(exe, path.join(bin, 'ffmpeg.exe'));
-  fs.rmSync(tmp, { recursive: true, force: true }); fs.rmSync(zip);
+  const exe = path.join(bin, 'ffmpeg.exe');
+  const ps = `Add-Type -AssemblyName System.IO.Compression.FileSystem; \$z=[IO.Compression.ZipFile]::OpenRead('${zip}'); try { \$e=\$z.Entries | Where-Object { \$_.FullName -like '*/bin/ffmpeg.exe' } | Select-Object -First 1; [IO.Compression.ZipFileExtensions]::ExtractToFile(\$e,'${exe}',\$true) } finally { \$z.Dispose() }`;
+  execFileSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'inherit' });
+  fs.rmSync(zip);
   console.log('done: bin/yt-dlp.exe, bin/ffmpeg.exe');
 })().catch((e) => { console.error(e.message); process.exit(1); });
