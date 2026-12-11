@@ -6,14 +6,6 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
-let QR = null; try { QR = require('qrcode'); } catch {}
-
-function lanAddresses() {
-  const out = [];
-  for (const list of Object.values(os.networkInterfaces())) for (const i of list || []) if (i.family === 'IPv4' && !i.internal) out.push(i.address);
-  const rank = (a) => (/^192\.168\./.test(a) ? 0 : /^10\./.test(a) ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(a) ? 2 : 3);
-  return out.sort((a, b) => rank(a) - rank(b));
-}
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.m4a': 'audio/mp4' };
 
@@ -101,18 +93,10 @@ function start(opts = {}) {
           if (!validUrl(b.url)) return send(res, 400, { error: 'رابط غير صالح' });
           return send(res, 200, pub(startJob(b.url, b.quality, b.title)));
         }
-        if (req.method === 'GET' && u.pathname === '/api/pair') {
-          if (!token) return send(res, 200, { lan: false });
-          const port = server.address().port, ips = lanAddresses();
-          const urls = ips.map((ip) => `http://${ip}:${port}`);
-          const link = urls.length ? `sahhab://pair?u=${encodeURIComponent(urls[0])}&t=${token}` : null;
-          const qr = link && QR ? await QR.toString(link, { type: 'svg', margin: 1, width: 240 }) : null;
-          return send(res, 200, { lan: true, urls, token, link, qr });
-        }
-        if (req.method === 'POST' && u.pathname === '/api/lan') {
-          const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
-          if (!local || !opts.setLan) return send(res, 403, { error: 'forbidden' });
-          const b = await readBody(req); send(res, 200, { ok: true }); return setTimeout(() => opts.setLan(!!b.enabled), 200);
+        if (req.method === 'POST' && u.pathname === '/api/reveal') {
+          const b = await readBody(req); const j = jobs.get(b.id);
+          if (!j || !j.file || !opts.reveal) return send(res, 404, { error: 'not found' });
+          opts.reveal(j.file); return send(res, 200, { ok: true });
         }
         if (req.method === 'GET' && u.pathname === '/api/engine') {
           return execFile(ytdlp, ['--version'], { timeout: 15000 }, (e, out) => send(res, 200, { version: e ? null : out.trim() }));

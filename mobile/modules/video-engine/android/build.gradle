@@ -1,0 +1,34 @@
+apply plugin: 'com.android.library'
+
+group = 'expo.modules.videoengine'
+version = '0.1.0'
+
+def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")
+apply from: expoModulesCorePlugin
+applyKotlinExpoModulesCorePlugin()
+useCoreDependencies()
+useExpoPublishing()
+
+android {
+  namespace "expo.modules.videoengine"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+  kotlinOptions {
+    // youtubedl-android may be built with a newer Kotlin than the one bundled with this Expo SDK
+    freeCompilerArgs += ["-Xskip-metadata-version-check"]
+  }
+}
+
+repositories {
+  mavenCentral()
+}
+
+dependencies {
+  implementation "io.github.junkfood02.youtubedl-android:library:0.18.1"
+  implementation "io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1"
+}

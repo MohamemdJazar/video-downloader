@@ -1,4 +1,4 @@
-// Downloads yt-dlp.exe and ffmpeg.exe into ./bin and verifies their SHA-256 against the
+// Windows only. Downloads yt-dlp.exe and ffmpeg.exe into ./bin and verifies their SHA-256 against the
 // checksums published by the projects themselves. Run once before `npm run dist`:  node fetch-binaries.js
 const fs = require('fs');
 const path = require('path');
@@ -32,7 +32,7 @@ async function checked(url, sumsUrl, name) {
   fs.writeFileSync(zip, await checked(`${f}/${zipName}`, `${f}/checksums.sha256`, zipName));
   const tmp = path.join(bin, 'ffmpeg-tmp');
   fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp);
-  execFileSync('tar', ['-xf', zip, '-C', tmp, '--wildcards', '*/bin/ffmpeg.exe']); // bsdtar ships with Windows 10+
+  execFileSync('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${tmp}' -Force`], { stdio: 'inherit' });
   const exe = fs.readdirSync(tmp).map((d) => path.join(tmp, d, 'bin', 'ffmpeg.exe')).find(fs.existsSync);
   fs.copyFileSync(exe, path.join(bin, 'ffmpeg.exe'));
   fs.rmSync(tmp, { recursive: true, force: true }); fs.rmSync(zip);

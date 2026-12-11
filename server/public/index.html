@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>سحّاب</title>
+<title>تحميل فيديو</title>
 <style>
   :root{--bg:#0B1020;--card:#171E42;--card2:#1B2347;--tx:#fff;--mut:#A9B4D6;--ac1:#7C5CFF;--ac2:#22D3EE}
   *{box-sizing:border-box}
@@ -32,12 +32,10 @@
 </head>
 <body>
 <main>
-  <header><div class="logo">⬇</div><h1>سحّاب</h1><span style="flex:1"></span><span id="ver" class="muted"></span><button class="sec" id="upd" style="padding:10px 16px;font-size:15px">تحديث المحرّك</button></header>
-  <div class="row"><button class="sec" id="paste">لصق</button><input id="url" placeholder="https://…  الصق رابط الفيديو" autofocus><button id="go" style="padding:0 30px">تحليل</button></div>
+  <header><div class="logo">⬇</div><h1>تحميل فيديو</h1><span style="flex:1"></span><span id="ver" class="muted"></span><button class="sec" id="upd" style="padding:10px 16px;font-size:15px">تحديث المحرّك</button></header>
+  <div class="row"><button class="sec" id="paste">لصق</button><input id="url" placeholder="https://…  الصق رابط الفيديو" autofocus><button id="go" style="padding:0 30px">تحميل</button></div>
   <div id="msg" class="muted" style="margin-top:10px"></div>
   <div id="info"></div>
-  <h2>ربط الجوال</h2>
-  <div id="pair" class="card"><span class="muted">جاري التحميل…</span></div>
   <h2>التنزيلات</h2>
   <div id="jobs"></div>
   <p class="note">حمّل فقط المحتوى الذي تملك حقوقه أو المسموح بتحميله، والتزم بشروط استخدام كل منصة. لا يدعم التطبيق المحتوى المحمي بتقنيات DRM.</p>
@@ -57,7 +55,7 @@ $('#url').addEventListener('keydown', (e) => e.key === 'Enter' && analyze());
 
 async function analyze() {
   const url = $('#url').value.trim(); if (!url) return;
-  $('#msg').textContent = 'جاري التحليل…'; $('#info').innerHTML = ''; $('#go').disabled = true;
+  $('#msg').textContent = 'جاري قراءة الرابط…'; $('#info').innerHTML = ''; $('#go').disabled = true;
   try {
     const r = await fetch(`${API}/api/info?url=${encodeURIComponent(url)}`); const j = await r.json();
     if (!r.ok) throw new Error(j.error);
@@ -81,7 +79,7 @@ async function poll() {
     const jobs = await (await fetch(`${API}/api/jobs`)).json();
     $('#jobs').innerHTML = jobs.length ? jobs.map((j) => `<div class="card job"><b>${esc(j.title)}</b>
       ${j.status==='running' ? `<div class="bar"><i style="width:${j.percent}%"></i></div><div class="muted">${j.percent.toFixed(0)}% · ${esc(j.speed)} · ${esc(j.eta)}</div>` : ''}
-      ${j.status==='done' ? `<div><span class="ok">✓ اكتمل</span> · <a class="dl" href="${API}/api/jobs/${j.id}/file${TOKEN ? '?token=' + TOKEN : ''}">حفظ الملف</a></div>` : ''}
+      ${j.status==='done' ? `<div><span class="ok">✓ اكتمل</span> · <a class="dl" href="#" onclick="reveal('${j.id}');return false">إظهار في المجلد</a></div>` : ''}
       ${j.status==='error' ? `<div class="err">${esc(j.error)}</div>` : ''}</div>`).join('') : '<div class="muted">لا توجد تنزيلات بعد.</div>';
   } catch {}
 }
@@ -92,21 +90,8 @@ $('#upd').onclick = async () => {
   catch (e) { $('#msg').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
   $('#upd').disabled = false;
 };
-async function loadPair() {
-  const box = $('#pair');
-  try {
-    const j = await (await fetch(API + '/api/pair')).json();
-    if (!j.lan) { box.innerHTML = '<div class="muted" style="margin-bottom:12px">لتحميل الفيديوهات من الجوال، فعّل الربط. سيصبح التطبيق متاحًا على شبكتك المنزلية ومحميًا برمز سري.</div><button id="lanon" style="padding:12px 22px">تفعيل الربط مع الجوال</button>';
-      $('#lanon').onclick = async () => { await fetch(API + '/api/lan', { method: 'POST', body: JSON.stringify({ enabled: true }) }); box.textContent = 'جاري إعادة تشغيل التطبيق…'; }; return; }
-    box.innerHTML = '<div class="prev" style="align-items:flex-start"><div style="background:#fff;border-radius:14px;padding:6px;line-height:0;width:252px;flex:none">' + (j.qr || '') + '</div><div><b>امسح الرمز بكاميرا الجوال</b><div class="muted" style="margin:8px 0">بعد تثبيت تطبيق سحّاب، يفتح الرابط التطبيق ويحفظ العنوان والرمز تلقائيًا. الجوال والحاسوب على نفس الواي فاي.</div>'
-      + (j.link ? '<div class="muted" style="direction:ltr;word-break:break-all;font-size:12px">' + esc(j.link) + '</div><button class="sec" id="cp" style="padding:8px 16px;margin-top:10px;font-size:14px">نسخ رابط الربط</button>' : '<div class="err">لا توجد شبكة محلية متاحة</div>')
-      + '<div class="muted" style="margin-top:10px;direction:ltr;font-size:12px">' + j.urls.map(esc).join(' · ') + '</div><button class="sec" id="lanoff" style="padding:8px 16px;margin-top:10px;font-size:14px">إيقاف الربط</button></div></div>';
-    if (j.link) $('#cp').onclick = () => navigator.clipboard.writeText(j.link);
-    $('#lanoff').onclick = async () => { await fetch(API + '/api/lan', { method: 'POST', body: JSON.stringify({ enabled: false }) }); box.textContent = 'جاري إعادة تشغيل التطبيق…'; };
-  } catch { box.innerHTML = '<span class="muted">تعذر تحميل حالة الربط</span>'; }
-}
-loadPair();
 loadVer();
+async function reveal(id) { await fetch(API + '/api/reveal', { method: 'POST', body: JSON.stringify({ id }) }); }
 setInterval(poll, 1000); poll();
 </script>
 </body>

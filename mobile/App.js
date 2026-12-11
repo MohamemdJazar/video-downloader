@@ -1,144 +1,220 @@
-// Sahhab mobile: talks to a Sahhab server (the desktop app with LAN=1, or one you host),
-// then downloads the finished file to the phone and opens the share sheet to save it.
-import React, { useEffect, useRef, useState } from 'react';
-import { SafeAreaView, ScrollView, KeyboardAvoidingView, Platform, View, Text, TextInput, TouchableOpacity, FlatList, Image, StyleSheet, I18nManager, Linking, Alert, StatusBar } from 'react-native';
+// تحميل فيديو — standalone Android app. yt-dlp runs inside the app (see modules/video-engine);
+// finished files are saved straight into the gallery (Movies/تحميل فيديو).
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  SafeAreaView, ScrollView, View, Text, TextInput, TouchableOpacity, Image, StyleSheet,
+  ActivityIndicator, Alert, StatusBar, KeyboardAvoidingView, Platform,
+} from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import * as FileSystem from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Engine from './modules/video-engine';
 
-I18nManager.allowRTL(true);
-const C = { bg: '#0B1020', card: '#171E42', card2: '#1B2347', tx: '#fff', mut: '#A9B4D6', a1: '#7C5CFF', a2: '#22D3EE' };
-const QUALS = [['1080', '1080p'], ['720', '720p'], ['480', '480p'], ['audio', 'صوت MP3']];
+const C = { bg: '#0F0B1E', card: '#1A1433', card2: '#241B45', tx: '#FFFFFF', mut: '#B7A9DD', a1: '#7C3AED', a2: '#F43F5E', ok: '#34D399' };
+const QUALITIES = [['1080', '1080p'], ['720', '720p'], ['480', '480p'], ['audio', 'صوت MP3']];
+const KEY = 'jobs.v1';
 
 export default function App() {
   const [tab, setTab] = useState('home');
-  const [server, setServer] = useState('http://192.168.1.10:4580');
-  const [token, setToken] = useState('');
   const [url, setUrl] = useState('');
   const [info, setInfo] = useState(null);
   const [quality, setQuality] = useState('720');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [jobs, setJobs] = useState([]);
-  const saved = useRef(new Set());
+  const [engine, setEngine] = useState('');
+  const [updating, setUpdating] = useState(false);
+  const loaded = useRef(false);
 
-  useEffect(() => { AsyncStorage.multiGet(['server', 'token']).then(([[, s], [, t]]) => { if (s) setServer(s); if (t) setToken(t); }); }, []);
-  function applyPairing(link) {
-    const m = /^sahhab:\/\/pair\?(.*)$/.exec((link || '').trim());
-    if (!m) return false;
-    const q = {}; m[1].split('&').forEach((kv) => { const i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
-    if (!q.u || !q.t) return false;
-    setServer(q.u); setToken(q.t); AsyncStorage.multiSet([['server', q.u], ['token', q.t]]);
-    Alert.alert('تم الربط', 'تم حفظ عنوان الخادم والرمز. يمكنك الآن لصق رابط فيديو وتحليله.'); setTab('home');
-    return true;
-  }
+  // load saved list (a download that was running when the app died is marked as stopped)
   useEffect(() => {
-    Linking.getInitialURL().then((u) => u && applyPairing(u));
-    const sub = Linking.addEventListener('url', ({ url }) => applyPairing(url));
+    AsyncStorage.getItem(KEY).then((raw) => {
+      const list = raw ? JSON.parse(raw) : [];
+      setJobs(list.map((j) => (j.status === 'running' ? { ...j, status: 'error', error: 'توقّف التنزيل لأن التطبيق أُغلق' } : j)));
+      loaded.current = true;
+    });
+    Engine.init().then(setEngine).catch((e) => setMsg('تعذّر تشغيل المحرّك: ' + e.message));
+    const sub = Engine.onProgress(({ id, percent, eta }) =>
+      setJobs((js) => js.map((j) => (j.id === id ? { ...j, percent: percent >= 0 ? percent : j.percent, eta } : j))));
     return () => sub.remove();
   }, []);
-  const api = (p, o = {}) => fetch(server.replace(/\/$/, '') + p, { ...o, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) } }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || 'خطأ'); return j; });
+  useEffect(() => { if (loaded.current) AsyncStorage.setItem(KEY, JSON.stringify(jobs)); }, [jobs]);
 
-  useEffect(() => {
-    const t = setInterval(() => api('/api/jobs').then(setJobs).catch(() => {}), 1500);
-    return () => clearInterval(t);
-  }, [server, token]);
+  const patch = useCallback((id, p) => setJobs((js) => js.map((j) => (j.id === id ? { ...j, ...p } : j))), []);
 
-  async function analyze() {
-    if (!url.trim()) return;
+  async function analyzeAndShow() {
+    const link = url.trim();
+    if (!link) { setMsg('الصق رابط الفيديو أولًا'); return; }
     setBusy(true); setMsg(''); setInfo(null);
-    try { setInfo(await api(`/api/info?url=${encodeURIComponent(url.trim())}`)); } catch (e) { setMsg(e.message); }
+    try { setInfo(await Engine.getInfo(link)); } catch (e) { setMsg(e.message || 'تعذّر قراءة الرابط'); }
     setBusy(false);
   }
-  async function startDownload() {
-    try { await api('/api/download', { method: 'POST', body: JSON.stringify({ url: url.trim(), quality, title: info?.title }) }); setInfo(null); setUrl(''); setTab('downloads'); } catch (e) { setMsg(e.message); }
+
+  function startDownload() {
+    const id = String(Date.now());
+    const link = url.trim();
+    const job = { id, url: link, title: info.title, quality, status: 'running', percent: 0, eta: -1, created: Date.now() };
+    setJobs((js) => [job, ...js]);
+    setInfo(null); setUrl(''); setTab('downloads');
+    Engine.download(id, link, quality)
+      .then((saved) => patch(id, { status: 'done', percent: 100, uri: saved.uri, mime: saved.mime, name: saved.name }))
+      .catch((e) => setJobs((js) => js.map((j) => (j.id === id && j.status !== 'cancelled' ? { ...j, status: 'error', error: e.message } : j))));
   }
-  async function saveToPhone(j) {
+
+  function cancel(j) { patch(j.id, { status: 'cancelled', error: 'أُلغي التنزيل' }); Engine.cancel(j.id); }
+  function remove(j, withFile) {
+    const go = () => { if (withFile && j.uri) Engine.deleteFile(j.uri); setJobs((js) => js.filter((x) => x.id !== j.id)); };
+    if (!withFile) return go();
+    Alert.alert('حذف الملف', 'سيُحذف الفيديو من الاستوديو أيضًا. متابعة؟', [{ text: 'إلغاء' }, { text: 'حذف', style: 'destructive', onPress: go }]);
+  }
+
+  async function update() {
+    setUpdating(true);
     try {
-      const dest = FileSystem.documentDirectory + j.filename;
-      await FileSystem.downloadAsync(`${server.replace(/\/$/, '')}/api/jobs/${j.id}/file${token ? '?token=' + token : ''}`, dest);
-      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(dest);
-    } catch (e) { Alert.alert('تعذر الحفظ', e.message); }
+      const [status, ver] = (await Engine.updateEngine()).split('|');
+      setEngine(ver);
+      Alert.alert('تحديث المحرّك', status === 'DONE' ? 'تم التحديث إلى أحدث إصدار.' : 'المحرّك محدّث بالفعل.');
+    } catch (e) { Alert.alert('تعذّر التحديث', e.message); }
+    setUpdating(false);
   }
-  async function saveSettings() { await AsyncStorage.multiSet([['server', server], ['token', token]]); Alert.alert('تم الحفظ'); }
+
+  const eta = (s) => (s > 0 ? ` · متبقي ${s >= 60 ? Math.round(s / 60) + ' د' : s + ' ث'}` : '');
 
   return (
     <SafeAreaView style={s.root}>
-      <StatusBar barStyle="light-content" />
-      <View style={s.head}><View style={s.logo}><Text style={{ fontSize: 22 }}>⬇</Text></View><Text style={s.title}>سحّاب</Text></View>
+      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
+      <View style={s.head}>
+        <View style={s.logo}><Text style={{ color: '#fff', fontSize: 20 }}>⬇</Text></View>
+        <Text style={s.title}>تحميل فيديو</Text>
+      </View>
 
       {tab === 'home' && (
-        <View style={s.pad}>
-          <Text style={s.mut}>الصق رابط الفيديو من أي منصة</Text>
-          <View style={s.inputBox}>
-            <TextInput style={s.input} value={url} onChangeText={setUrl} placeholder="https://…" placeholderTextColor="#7E89B3" autoCapitalize="none" autoCorrect={false} />
-            <TouchableOpacity style={s.paste} onPress={async () => setUrl(await Clipboard.getStringAsync())}><Text style={s.tx}>لصق</Text></TouchableOpacity>
-          </View>
-          <TouchableOpacity style={[s.btn, busy && { opacity: 0.5 }]} disabled={busy} onPress={analyze}><Text style={s.btnTx}>{busy ? 'جاري التحليل…' : 'تحليل الرابط'}</Text></TouchableOpacity>
-          {!!msg && <Text style={s.err}>{msg}</Text>}
-          {info && (
-            <View style={s.card}>
-              {info.thumbnail && <Image source={{ uri: info.thumbnail }} style={s.thumb} />}
-              <Text style={s.cardTitle}>{info.title}</Text>
-              <Text style={s.mut}>{info.uploader}</Text>
-              <View style={s.qs}>{QUALS.map(([k, l]) => (
-                <TouchableOpacity key={k} onPress={() => setQuality(k)} style={[s.q, quality === k && s.qOn]}><Text style={s.tx}>{l}</Text></TouchableOpacity>))}
-              </View>
-              <TouchableOpacity style={s.btn} onPress={startDownload}><Text style={s.btnTx}>بدء التنزيل</Text></TouchableOpacity>
-            </View>
-          )}
-          <Text style={[s.mut, { marginTop: 24, fontSize: 12 }]}>حمّل فقط المحتوى الذي تملك حقوقه أو المسموح بتحميله.</Text>
-        </View>
-      )}
-
-      {tab === 'downloads' && (
-        <FlatList contentContainerStyle={[s.pad, { paddingBottom: 140 }]} data={jobs} keyExtractor={(j) => j.id}
-          ListEmptyComponent={<Text style={s.mut}>لا توجد تنزيلات بعد.</Text>}
-          renderItem={({ item: j }) => (
-            <View style={s.card}>
-              <Text style={s.cardTitle} numberOfLines={2}>{j.title}</Text>
-              {j.status === 'running' && (<><View style={s.bar}><View style={[s.fill, { width: `${j.percent}%` }]} /></View><Text style={s.mut}>{Math.round(j.percent)}% · {j.speed} · {j.eta}</Text></>)}
-              {j.status === 'done' && <TouchableOpacity style={s.btn} onPress={() => saveToPhone(j)}><Text style={s.btnTx}>✓ حفظ على الهاتف</Text></TouchableOpacity>}
-              {j.status === 'error' && <Text style={s.err}>{j.error}</Text>}
-            </View>)} />
-      )}
-
-      {tab === 'settings' && (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <ScrollView contentContainerStyle={[s.pad, { paddingBottom: 160 }]} keyboardShouldPersistTaps="handled">
-            <Text style={s.mut}>عنوان الخادم (مثال: http://192.168.1.3:4580)</Text>
-            <TextInput style={s.field} value={server} onChangeText={setServer} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="http://192.168.1.3:4580" placeholderTextColor="#7E89B3" />
-            <Text style={s.mut}>الرمز (Token)</Text>
-            <TextInput style={s.field} value={token} onChangeText={setToken} autoCapitalize="none" autoCorrect={false} placeholder="الصق الرمز هنا" placeholderTextColor="#7E89B3" />
-            <TouchableOpacity style={s.paste} onPress={async () => { if (!applyPairing(await Clipboard.getStringAsync())) Alert.alert('لا يوجد رابط ربط', 'انسخ رابط الربط من نافذة تطبيق سطح المكتب (ربط الجوال) ثم أعد المحاولة.'); }}><Text style={s.tx}>لصق رابط الربط</Text></TouchableOpacity>
-            <TouchableOpacity style={s.paste} onPress={async () => setToken((await Clipboard.getStringAsync()).trim())}><Text style={s.tx}>لصق الرمز من الحافظة</Text></TouchableOpacity>
-            <TouchableOpacity style={s.btn} onPress={saveSettings}><Text style={s.btnTx}>حفظ</Text></TouchableOpacity>
+          <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+            <Text style={s.mut}>الصق رابط الفيديو من أي منصة</Text>
+            <View style={s.inputBox}>
+              <TextInput style={s.input} value={url} onChangeText={setUrl} placeholder="https://…" placeholderTextColor="#7E73A8"
+                autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+              <TouchableOpacity style={s.pasteBtn} onPress={async () => setUrl((await Clipboard.getStringAsync()).trim())}>
+                <Text style={s.tx}>لصق</Text>
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity style={[s.btn, busy && { opacity: 0.6 }]} disabled={busy} onPress={analyzeAndShow}>
+              {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.btnTx}>تحميل</Text>}
+            </TouchableOpacity>
+            {!!msg && <Text style={s.err}>{msg}</Text>}
+
+            {info && (
+              <View style={s.card}>
+                {!!info.thumbnail && <Image source={{ uri: info.thumbnail }} style={s.thumb} />}
+                <Text style={s.cardTitle}>{info.title}</Text>
+                <Text style={s.mut}>{[info.uploader, info.site].filter(Boolean).join(' · ')}</Text>
+                <Text style={[s.tx, { fontWeight: '700', textAlign: 'right', marginTop: 4 }]}>اختر الجودة</Text>
+                <View style={s.qs}>
+                  {QUALITIES.map(([k, l]) => (
+                    <TouchableOpacity key={k} onPress={() => setQuality(k)} style={[s.q, quality === k && s.qOn]}>
+                      <Text style={s.tx}>{l}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <TouchableOpacity style={s.btn} onPress={startDownload}><Text style={s.btnTx}>بدء التنزيل</Text></TouchableOpacity>
+              </View>
+            )}
+            <Text style={[s.mut, { marginTop: 22, fontSize: 12 }]}>
+              يُحفظ الفيديو في الاستوديو داخل مجلد «تحميل فيديو». حمّل فقط المحتوى الذي تملك حقوقه أو المسموح بتحميله.
+            </Text>
+            <View style={{ height: 130 }} />
           </ScrollView>
         </KeyboardAvoidingView>
       )}
 
+      {tab === 'downloads' && (
+        <ScrollView contentContainerStyle={s.pad}>
+          {jobs.length === 0 && <Text style={s.mut}>لا توجد تنزيلات بعد.</Text>}
+          {jobs.map((j) => (
+            <View key={j.id} style={s.card}>
+              <Text style={s.cardTitle} numberOfLines={2}>{j.title}</Text>
+              {j.status === 'running' && (
+                <>
+                  <View style={s.bar}><View style={[s.fill, { width: `${Math.max(2, j.percent)}%` }]} /></View>
+                  <Text style={s.mut}>{Math.round(j.percent)}%{eta(j.eta)}</Text>
+                  <TouchableOpacity style={s.ghost} onPress={() => cancel(j)}><Text style={s.tx}>إلغاء</Text></TouchableOpacity>
+                </>
+              )}
+              {j.status === 'done' && (
+                <>
+                  <Text style={{ color: C.ok, textAlign: 'right', fontWeight: '700' }}>✓ تم الحفظ في الاستوديو</Text>
+                  <View style={s.row}>
+                    <TouchableOpacity style={[s.btn, s.half]} onPress={() => Engine.openFile(j.uri, j.mime) || Alert.alert('تعذّر الفتح', 'افتحه من تطبيق المعرض.')}><Text style={s.btnTx}>فتح</Text></TouchableOpacity>
+                    <TouchableOpacity style={[s.ghost, s.half]} onPress={() => remove(j, true)}><Text style={s.tx}>حذف</Text></TouchableOpacity>
+                  </View>
+                </>
+              )}
+              {(j.status === 'error' || j.status === 'cancelled') && (
+                <>
+                  <Text style={s.err}>{j.error}</Text>
+                  <TouchableOpacity style={s.ghost} onPress={() => remove(j, false)}><Text style={s.tx}>إزالة من القائمة</Text></TouchableOpacity>
+                </>
+              )}
+            </View>
+          ))}
+          <View style={{ height: 130 }} />
+        </ScrollView>
+      )}
+
+      {tab === 'settings' && (
+        <ScrollView contentContainerStyle={s.pad}>
+          <View style={s.card}>
+            <Text style={s.cardTitle}>محرّك التحميل</Text>
+            <Text style={s.mut}>yt-dlp {engine || '—'}</Text>
+            <Text style={s.mut}>إن توقّف التحميل من موقع معيّن فحدّث المحرّك. تحتاج اتصالًا بالإنترنت.</Text>
+            <TouchableOpacity style={[s.btn, updating && { opacity: 0.6 }]} disabled={updating} onPress={update}>
+              {updating ? <ActivityIndicator color="#fff" /> : <Text style={s.btnTx}>تحديث المحرّك</Text>}
+            </TouchableOpacity>
+          </View>
+          <View style={s.card}>
+            <Text style={s.cardTitle}>مكان الحفظ</Text>
+            <Text style={s.mut}>الاستوديو ← الأفلام ← «تحميل فيديو» (والصوت في الموسيقى).</Text>
+            <Text style={s.mut}>أبقِ التطبيق مفتوحًا أثناء التنزيل.</Text>
+          </View>
+          <View style={{ height: 130 }} />
+        </ScrollView>
+      )}
+
       <View style={s.nav}>
         {[['settings', 'الإعدادات'], ['downloads', 'التنزيلات'], ['home', 'الرئيسية']].map(([k, l]) => (
-          <TouchableOpacity key={k} onPress={() => setTab(k)} style={{ flex: 1, alignItems: 'center' }}><Text style={{ color: tab === k ? C.a2 : '#7E89B3', fontWeight: tab === k ? '700' : '400', fontSize: 16 }}>{l}</Text></TouchableOpacity>))}
+          <TouchableOpacity key={k} onPress={() => setTab(k)} style={s.navItem}>
+            <Text style={{ color: tab === k ? C.a2 : '#8B7FB5', fontWeight: tab === k ? '700' : '400', fontSize: 16 }}>{l}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
     </SafeAreaView>
   );
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.bg }, pad: { padding: 20, gap: 12 },
-  head: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10, padding: 20, paddingBottom: 0 },
+  root: { flex: 1, backgroundColor: C.bg },
+  pad: { padding: 20, gap: 12 },
+  head: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 22, paddingBottom: 6 },
   logo: { width: 40, height: 40, borderRadius: 13, backgroundColor: C.a1, alignItems: 'center', justifyContent: 'center' },
-  title: { color: C.tx, fontSize: 28, fontWeight: '800' }, tx: { color: C.tx, fontSize: 16 }, mut: { color: C.mut, textAlign: 'right' },
+  title: { color: C.tx, fontSize: 26, fontWeight: '800' },
+  tx: { color: C.tx, fontSize: 16 },
+  mut: { color: C.mut, textAlign: 'right', fontSize: 14 },
+  err: { color: '#FF8A9B', textAlign: 'right' },
   inputBox: { flexDirection: 'row', backgroundColor: C.card2, borderRadius: 18, borderWidth: 2, borderColor: C.a1, alignItems: 'center', padding: 6 },
-  input: { flex: 1, color: C.tx, fontSize: 16, padding: 10, textAlign: 'left' }, box: { backgroundColor: C.card2, borderRadius: 14 },
-  field: { height: 54, backgroundColor: C.card2, borderRadius: 14, borderWidth: 2, borderColor: C.a1, color: C.tx, fontSize: 16, paddingHorizontal: 14, textAlign: 'left' },
-  paste: { backgroundColor: '#2A3366', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 },
-  btn: { backgroundColor: C.a1, borderRadius: 18, padding: 16, alignItems: 'center', marginTop: 6 }, btnTx: { color: '#fff', fontSize: 18, fontWeight: '700' },
-  card: { backgroundColor: C.card, borderRadius: 20, padding: 14, gap: 8 }, cardTitle: { color: C.tx, fontSize: 17, fontWeight: '700', textAlign: 'right' },
-  thumb: { width: '100%', height: 180, borderRadius: 14 }, err: { color: '#ff6b6b', textAlign: 'right' },
-  qs: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 }, q: { backgroundColor: C.card2, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, borderWidth: 2, borderColor: 'transparent' }, qOn: { borderColor: C.a2 },
-  bar: { height: 10, borderRadius: 5, backgroundColor: '#2A3366', overflow: 'hidden' }, fill: { height: 10, backgroundColor: C.a2 },
-  nav: { flexDirection: 'row', backgroundColor: C.card2, margin: 14, borderRadius: 30, paddingVertical: 18, position: 'absolute', bottom: 0, left: 0, right: 0 },
+  input: { flex: 1, color: C.tx, fontSize: 16, paddingHorizontal: 12, paddingVertical: 10, textAlign: 'left' },
+  pasteBtn: { backgroundColor: '#3A2D6B', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  btn: { backgroundColor: C.a1, borderRadius: 18, paddingVertical: 16, alignItems: 'center', justifyContent: 'center' },
+  btnTx: { color: '#fff', fontSize: 18, fontWeight: '700' },
+  ghost: { backgroundColor: '#3A2D6B', borderRadius: 18, paddingVertical: 14, alignItems: 'center' },
+  row: { flexDirection: 'row-reverse', gap: 10 }, half: { flex: 1 },
+  card: { backgroundColor: C.card, borderRadius: 20, padding: 14, gap: 10 },
+  cardTitle: { color: C.tx, fontSize: 17, fontWeight: '700', textAlign: 'right' },
+  thumb: { width: '100%', height: 190, borderRadius: 14, backgroundColor: C.card2 },
+  qs: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
+  q: { backgroundColor: C.card2, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 16, borderWidth: 2, borderColor: 'transparent' },
+  qOn: { borderColor: C.a2 },
+  bar: { height: 10, borderRadius: 5, backgroundColor: '#3A2D6B', overflow: 'hidden' },
+  fill: { height: 10, backgroundColor: C.a2, borderRadius: 5 },
+  nav: { flexDirection: 'row', backgroundColor: C.card2, marginHorizontal: 14, marginBottom: 14, borderRadius: 30, paddingVertical: 16, position: 'absolute', bottom: 0, left: 0, right: 0 },
+  navItem: { flex: 1, alignItems: 'center' },
 });
