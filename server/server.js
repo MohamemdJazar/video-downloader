@@ -52,13 +52,14 @@ function start(opts = {}) {
     const id = crypto.randomUUID();
     const job = { id, url, quality, title: title || url, status: 'running', percent: 0, speed: '', eta: '', file: null, error: null, created: Date.now() };
     jobs.set(id, job);
-    const args = ['--newline', '--no-playlist', '--no-warnings', '--windows-filenames', '--no-simulate',
+    const args = ['--encoding', 'utf-8', '--newline', '--no-playlist', '--no-warnings', '--windows-filenames', '--no-simulate',
       '--progress-template', 'download:SAHHAB|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s',
       '--print', 'after_move:filepath', '-P', dir, '-o', '%(title).120B [%(id)s].%(ext)s',
       ...(ffmpeg ? ['--ffmpeg-location', ffmpeg] : []), ...(QUALITIES[quality] || QUALITIES['720']), '--', url];
-    const p = spawn(ytdlp, args);
+    const p = spawn(ytdlp, args, { env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }, windowsHide: true });
     job.proc = p;
     let buf = '', err = '';
+    p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
     p.stdout.on('data', (c) => {
       buf += c; const lines = buf.split(/\r?\n/); buf = lines.pop();
       for (const l of lines) {

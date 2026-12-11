@@ -9,9 +9,9 @@ app.whenReady().then(async () => {
     port: 0,
     host: '127.0.0.1',
     downloadsDir: path.join(app.getPath('downloads'), 'تحميل فيديو'),
-    ytdlp: process.env.YTDLP_PATH || (app.isPackaged ? path.join(process.resourcesPath, 'yt-dlp.exe') : 'yt-dlp'),
+    ytdlp: process.env.YTDLP_PATH || (app.isPackaged ? path.join(process.resourcesPath, 'yt-dlp', 'yt-dlp.exe') : 'yt-dlp'),
     ffmpeg: app.isPackaged ? path.join(process.resourcesPath, 'ffmpeg.exe') : undefined,
-    reveal: (file) => shell.showItemInFolder(file),
+    reveal: (file) => { if (file && require('fs').existsSync(file)) shell.showItemInFolder(file); else shell.openPath(path.join(app.getPath('downloads'), 'تحميل فيديو')); },
   });
   const win = new BrowserWindow({
     width: 980, height: 800, backgroundColor: '#0F0B1E', title: 'تحميل فيديو', autoHideMenuBar: true,

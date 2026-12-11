@@ -1,6 +1,6 @@
 {
   "name": "video-downloader-desktop",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Video downloader (desktop)",
   "author": "Video Downloader",
   "main": "main.js",
@@ -27,8 +27,8 @@
         "to": "icon.png"
       },
       {
-        "from": "bin/yt-dlp.exe",
-        "to": "yt-dlp.exe"
+        "from": "bin/yt-dlp",
+        "to": "yt-dlp"
       },
       {
         "from": "bin/ffmpeg.exe",

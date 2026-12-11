@@ -21,9 +21,13 @@ async function checked(url, sumsUrl, name) {
 }
 
 (async () => {
-  console.log('yt-dlp…');
+  console.log('yt-dlp (folder build, starts fast)…');
   const y = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download';
-  fs.writeFileSync(path.join(bin, 'yt-dlp.exe'), await checked(`${y}/yt-dlp.exe`, `${y}/SHA2-256SUMS`, 'yt-dlp.exe'));
+  const yzip = path.join(bin, 'yt-dlp_win.zip');
+  fs.writeFileSync(yzip, await checked(`${y}/yt-dlp_win.zip`, `${y}/SHA2-256SUMS`, 'yt-dlp_win.zip'));
+  fs.rmSync(path.join(bin, 'yt-dlp'), { recursive: true, force: true });
+  execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('${yzip}','${path.join(bin, 'yt-dlp')}')`], { stdio: 'inherit' });
+  fs.rmSync(yzip);
 
   console.log('ffmpeg (LGPL build)…');
   const f = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest';
