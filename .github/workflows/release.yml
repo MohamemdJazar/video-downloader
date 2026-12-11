@@ -22,6 +22,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/set-version.js "${GITHUB_REF_NAME#v}" mobile/app.json "${GITHUB_RUN_NUMBER}"
       - name: Install JS dependencies
         working-directory: mobile
         run: npm ci
@@ -57,6 +60,10 @@ jobs:
           node-version: 20
           cache: npm
           cache-dependency-path: desktop/package-lock.json
+      - name: Version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: node scripts/set-version.js "${GITHUB_REF_NAME#v}" desktop/package.json
       - name: Install dependencies
         working-directory: desktop
         run: npm ci

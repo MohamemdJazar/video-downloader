@@ -32,6 +32,7 @@
 </head>
 <body>
 <main>
+  <div id="newv" style="display:none;margin-bottom:14px;padding:14px 18px;border-radius:14px;background:linear-gradient(135deg,#7C3AED,#F43F5E);color:#fff;align-items:center;gap:14px"><span id="newvt" style="flex:1;font-weight:600"></span><a id="newvl" href="#" target="_blank" style="background:#fff;color:#6D28D9;padding:8px 16px;border-radius:10px;font-weight:700;text-decoration:none">تحميل التحديث</a></div>
   <header><div class="logo">⬇</div><h1>تحميل فيديو</h1><span style="flex:1"></span><span id="ver" class="muted"></span><button class="sec" id="upd" style="padding:10px 16px;font-size:15px">تحديث المحرّك</button></header>
   <div class="row"><button class="sec" id="paste">لصق</button><input id="url" placeholder="https://…  الصق رابط الفيديو" autofocus><button id="go" style="padding:0 30px">تحميل</button></div>
   <div id="msg" class="muted" style="margin-top:10px"></div>
@@ -91,6 +92,8 @@ $('#upd').onclick = async () => {
   $('#upd').disabled = false;
 };
 loadVer();
+async function checkUpdate() { try { const j = await (await fetch(API + '/api/update')).json(); if (j.available) { $('#newvt').textContent = 'إصدار جديد متوفر: ' + j.version + ' (الحالي ' + j.current + ')'; $('#newvl').href = j.url; $('#newv').style.display = 'flex'; } } catch {} }
+checkUpdate();
 async function reveal(id) { await fetch(API + '/api/reveal', { method: 'POST', body: JSON.stringify({ id }) }); }
 setInterval(poll, 1000); poll();
 </script>

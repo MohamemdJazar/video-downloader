@@ -3,11 +3,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   SafeAreaView, ScrollView, View, Text, TextInput, TouchableOpacity, Image, StyleSheet,
-  ActivityIndicator, Alert, StatusBar, KeyboardAvoidingView, Platform,
+  ActivityIndicator, Alert, StatusBar, KeyboardAvoidingView, Platform, Linking,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Engine from './modules/video-engine';
+import appJson from './app.json';
+
+const REPO = 'MohamemdJazar/video-downloader';
+const CURRENT = appJson.expo.version;
+const isNewer = (a, b) => { const p = (v) => String(v).split(/[.-]/).map((x) => parseInt(x, 10) || 0); const x = p(a), y = p(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 
 const C = { bg: '#0F0B1E', card: '#1A1433', card2: '#241B45', tx: '#FFFFFF', mut: '#B7A9DD', a1: '#7C3AED', a2: '#F43F5E', ok: '#34D399' };
 const QUALITIES = [['1080', '1080p'], ['720', '720p'], ['480', '480p'], ['audio', 'صوت MP3']];
@@ -23,7 +28,23 @@ export default function App() {
   const [jobs, setJobs] = useState([]);
   const [engine, setEngine] = useState('');
   const [updating, setUpdating] = useState(false);
+  const [upd, setUpd] = useState(null);
   const loaded = useRef(false);
+
+  // is there a newer GitHub release than this install?
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await fetch('https://api.github.com/repos/' + REPO + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+        if (!r.ok) return;
+        const j = await r.json(); const v = String(j.tag_name || '').replace(/^v/i, '');
+        if (!isNewer(v, CURRENT)) return;
+        const apk = (j.assets || []).find((a) => /\.apk$/i.test(a.name));
+        setUpd({ v, url: apk ? apk.browser_download_url : j.html_url });
+      } catch {}
+    })();
+  }, []);
+
 
   // load saved list (a download that was running when the app died is marked as stopped)
   useEffect(() => {
@@ -86,6 +107,13 @@ export default function App() {
         <View style={s.logo}><Text style={{ color: '#fff', fontSize: 20 }}>⬇</Text></View>
         <Text style={s.title}>تحميل فيديو</Text>
       </View>
+
+      {upd && (
+        <TouchableOpacity onPress={() => Linking.openURL(upd.url)} style={{ marginHorizontal: 20, marginTop: 8, padding: 14, borderRadius: 14, backgroundColor: C.a1, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={{ color: '#fff', fontWeight: '700' }}>إصدار جديد متوفر: {upd.v}</Text>
+          <Text style={{ color: '#fff', fontWeight: '700', textDecorationLine: 'underline' }}>تحميل التحديث</Text>
+        </TouchableOpacity>
+      )}
 
       {tab === 'home' && (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>

@@ -99,6 +99,20 @@ function start(opts = {}) {
           if (!j || !j.file || !opts.reveal) return send(res, 404, { error: 'not found' });
           opts.reveal(j.file); return send(res, 200, { ok: true });
         }
+        if (req.method === 'GET' && u.pathname === '/api/update') {
+          // newest GitHub release vs. the running version (offline or private repo: just no update)
+          const cur = opts.version || '0.0.0'; const repo = opts.repo || 'MohamemdJazar/video-downloader';
+          try {
+            const r = await fetch('https://api.github.com/repos/' + repo + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
+            if (!r.ok) return send(res, 200, { available: false, current: cur });
+            const j = await r.json(); const tag = String(j.tag_name || '').replace(/^v/i, '');
+            const parts = (v) => v.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+            const a = parts(tag), b = parts(cur); let newer = false;
+            for (let i = 0; i < Math.max(a.length, b.length); i++) { const x = a[i] || 0, y = b[i] || 0; if (x !== y) { newer = x > y; break; } }
+            const exe = (j.assets || []).find((x) => /setup.*\.exe$/i.test(x.name));
+            return send(res, 200, { available: newer, current: cur, version: tag, url: exe ? exe.browser_download_url : j.html_url });
+          } catch { return send(res, 200, { available: false, current: cur }); }
+        }
         if (req.method === 'GET' && u.pathname === '/api/engine') {
           return execFile(ytdlp, ['--version'], { timeout: 15000 }, (e, out) => send(res, 200, { version: e ? null : out.trim() }));
         }

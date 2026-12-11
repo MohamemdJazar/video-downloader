@@ -7,6 +7,7 @@ const { start } = (() => { try { return require('./server/server'); } catch { re
 app.whenReady().then(async () => {
   const s = await start({
     port: 0,
+    version: app.getVersion(),
     host: '127.0.0.1',
     downloadsDir: path.join(app.getPath('downloads'), 'تحميل فيديو'),
     ytdlp: process.env.YTDLP_PATH || (app.isPackaged ? path.join(process.resourcesPath, 'yt-dlp', 'yt-dlp.exe') : 'yt-dlp'),
